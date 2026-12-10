@@ -1,0 +1,27 @@
+name: Deploy AI coach
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-ai-coach
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify tracker and coach
+        run: |
+          node tests/tracker.test.cjs
+          node tests/coach.test.cjs
+          node tests/coach-server.test.mjs
+      - name: Deploy private coach backend
+        run: npx --yes wrangler@4 deploy --config coach-server/wrangler.jsonc
+        env:
+          CLOUDFLARE_ACCOUNT_ID: b52104c75cb2a145f77de1d92cb3a33a
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
