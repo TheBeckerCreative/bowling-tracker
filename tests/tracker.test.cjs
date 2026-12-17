@@ -37,3 +37,23 @@ console.log('PASS: independent direction/speed, marker boundaries, lane-pair rot
 // Coach feedback never alters score/line; new shots invalidate advice.
 let coached=boot({date:'2026-11-04',startLane:3,lanePair:[3,4],shots:[],arsenal:['Crux Prime']});coached.run("$('ball').value='Crux Prime';$('askCoach').click()");assert.ok(coached.el('coachResult').innerHTML.includes('Build a lane read'));let originalLine=coached.run('JSON.stringify(board)');coached.run("$('tryCoach').click()");assert.equal(coached.run('state.coachLog[0].choice'),'try');assert.equal(coached.run('JSON.stringify(board)'),originalLine);coached.run("save('clear')");assert.equal(coached.run('coachReport'),null);assert.equal(coached.run('score(1)'),0);assert.ok(coached.el('coachFollowup').textContent.includes('G1 F1'));coached.run("$('newSession').click();$('archiveSet').click()");assert.equal(coached.run('state.archives[0].coachLog.length'),1);assert.equal(coached.run('state.coachLog'),undefined);
 console.log('PASS: coach feedback persistence, stale-advice invalidation, follow-up, session archive and no automatic line/score changes');
+
+let stripCheck=boot();
+assert.match(stripCheck.el('seriesStrip').innerHTML,/Series<\/span><strong>0/);
+assert.match(stripCheck.el('seriesStrip').innerHTML,/Game 2<\/span><strong>—/);
+for(let i=0;i<12;i++)stripCheck.run("save('clear')");
+assert.equal(stripCheck.run('activeGame'),2);
+assert.match(stripCheck.el('seriesStrip').innerHTML,/Game 1<\/span><strong>300<\/strong><small>Final/);
+assert.match(stripCheck.el('seriesStrip').innerHTML,/Series<\/span><strong>300/);
+stripCheck.run("left=new Set([7]);save();save('missed')");
+assert.match(stripCheck.el('seriesStrip').innerHTML,/Game 2<\/span><strong>9<\/strong><small>In progress/);
+assert.match(stripCheck.el('seriesStrip').innerHTML,/Series<\/span><strong>309/);
+stripCheck.run("$('undo').click()");
+assert.match(stripCheck.el('seriesStrip').innerHTML,/Series<\/span><strong>300/);
+stripCheck.run("state.official[1]=290;state.official[3]=0;render()");
+assert.match(stripCheck.el('seriesStrip').innerHTML,/Game 1<\/span><strong>290<\/strong><small>Official/);
+assert.match(stripCheck.el('seriesStrip').innerHTML,/Game 3<\/span><strong>0<\/strong><small>Official/);
+assert.match(stripCheck.el('seriesStrip').innerHTML,/Series<\/span><strong>290/);
+stripCheck.run("state.shots=[];state.official={};activeGame=1;render()");
+assert.match(stripCheck.el('seriesStrip').innerHTML,/Series<\/span><strong>0/);
+console.log('PASS: current-set score strip, automatic next game, partial stripCheck, undo, official scores including zero, and reset');
