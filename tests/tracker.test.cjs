@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const source=fs.readFileSync(require('path').join(__dirname,'../index.html'),'utf8').split('<script>')[1].split('</script>')[0];
-function boot(seed,seedLeague){let els={},store={'bowling-tracker-v2':JSON.stringify(seed||{date:'2026-10-28',startLane:5,shots:[]})};if(seedLeague)store['bowling-tracker-league-v1']=JSON.stringify(seedLeague);let el=id=>els[id]??=( {value:'',showModal(){this.open=true},close(){this.open=false},dataset:{},classList:{contains:()=>false,toggle(){},add(){},remove(){}},querySelector:()=>({getBoundingClientRect:()=>({left:0,width:360})}),querySelectorAll:()=>[],click(){this.onclick?.()}});let ctx=vm.createContext({BowlingCoach:require('../coach.js'),document:{getElementById:el,querySelectorAll:()=>[],createElement:()=>el('download')},localStorage:{getItem:k=>store[k]??null,setItem:(k,v)=>store[k]=v},Date,Set,Blob,URL,setTimeout,alert:()=>{},confirm:()=>true,prompt:()=>null,window:{scrollTo(){}}});vm.runInContext(source,ctx);return {run:x=>vm.runInContext(x,ctx),store,el}}
+function boot(seed,seedLeague,extraStore={}){let els={},store={'bowling-tracker-v2':JSON.stringify(seed||{date:'2026-10-28',startLane:5,shots:[]})};Object.assign(store,extraStore);if(seedLeague)store['bowling-tracker-league-v1']=JSON.stringify(seedLeague);let el=id=>els[id]??=( {value:'',showModal(){this.open=true},close(){this.open=false},dataset:{},classList:{contains:()=>false,toggle(){},add(){},remove(){}},querySelector:()=>({getBoundingClientRect:()=>({left:0,width:360})}),querySelectorAll:()=>[],click(){this.onclick?.()}});let ctx=vm.createContext({BowlingCoach:require('../coach.js'),document:{getElementById:el,querySelectorAll:()=>[],createElement:()=>el('download')},localStorage:{getItem:k=>store[k]??null,setItem:(k,v)=>store[k]=v,removeItem:k=>delete store[k]},Date,Set,Blob,URL,setTimeout,alert:()=>{},confirm:()=>true,prompt:()=>null,window:{scrollTo(){}}});vm.runInContext(source,ctx);return {run:x=>vm.runInContext(x,ctx),store,el}}
 let t=boot();const run=t.run;
 run("$('lane').value='5';save('clear')");assert.equal(run('next(1).f'),2);assert.equal(run('next(1).lane'),6);
 run("left=new Set([7,10]);save()");assert.equal(run('next(1).ball'),2);assert.deepEqual([...run('left')],[7,10]);run("save('missed')");assert.equal(run('state.shots.at(-1).knocked'),0);
@@ -113,3 +113,31 @@ assert.match(ai.el('setRecapStatus').textContent,/minute/);
 assert.equal(ai.run('leagueStats().total.games'),33);
 console.log('PASS: AI recap payload, persistence, score-change invalidation and provider failure');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+let remembered=boot();
+remembered.run("$('coachEndpoint').value='https://example.com/coach';$('coachPasscode').value='fake-test-password';$('saveCoachConnection').click()");
+assert.equal(remembered.run('coachRemembered'),true);
+assert.equal(remembered.el('coachPasscode').value,'');
+let restarted=boot(undefined,undefined,remembered.store);
+assert.equal(restarted.run('coachToken'),'fake-test-password');
+assert.equal(restarted.run('coachRemembered'),true);
+restarted.run("$('saveCoachConnection').click()");
+assert.equal(restarted.run('coachToken'),'fake-test-password');
+restarted.run("$('rememberCoach').checked=false;$('rememberCoach').onchange()");
+assert.equal(restarted.store['bowling-coach-connection-v1'],undefined);
+assert.equal(restarted.run('coachToken'),'fake-test-password');
+let forgetRestart=boot(undefined,undefined,restarted.store);
+assert.equal(forgetRestart.run('coachToken'),'');
+restarted.run("$('rememberCoach').checked=true;$('saveCoachConnection').click();$('clearCoachConnection').click()");
+assert.equal(restarted.run('coachToken'),'');
+assert.equal(restarted.store['bowling-coach-connection-v1'],undefined);
+assert.equal(restarted.store['bowling-coach-endpoint'],undefined);
+remembered.run("$('coachEndpoint').value='https://different.example/coach';$('saveCoachConnection').click()");
+assert.equal(remembered.run('coachToken'),'');
+assert.equal(remembered.store['bowling-coach-connection-v1'],undefined);
+let wrongHost=boot(undefined,undefined,{'bowling-coach-endpoint':'https://different.example/coach','bowling-coach-connection-v1':JSON.stringify({endpoint:'https://example.com/coach',token:'fake-test-password'})});
+assert.equal(wrongHost.run('coachToken'),'');
+let brokenStorage=boot();brokenStorage.run("localStorage.setItem=()=>{throw Error('blocked')};$('coachEndpoint').value='https://example.com/coach';$('coachPasscode').value='fake-test-password';$('saveCoachConnection').click()");
+assert.equal(brokenStorage.run('coachRemembered'),false);
+assert.match(brokenStorage.el('coachConnectionStatus').textContent,/could not save/);
+console.log('PASS: remembered coach reload, opt-out, disconnect, endpoint isolation and storage failure');
