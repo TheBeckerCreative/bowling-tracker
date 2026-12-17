@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const source=fs.readFileSync(require('path').join(__dirname,'../index.html'),'utf8').split('<script>')[1].split('</script>')[0];
-function boot(seed){let els={},store={'bowling-tracker-v2':JSON.stringify(seed||{date:'2026-10-28',startLane:5,shots:[]})};let el=id=>els[id]??=( {value:'',showModal(){this.open=true},close(){this.open=false},dataset:{},classList:{contains:()=>false,toggle(){},add(){},remove(){}},querySelector:()=>({getBoundingClientRect:()=>({left:0,width:360})}),querySelectorAll:()=>[],click(){this.onclick?.()}});let ctx=vm.createContext({BowlingCoach:require('../coach.js'),document:{getElementById:el,querySelectorAll:()=>[],createElement:()=>el('download')},localStorage:{getItem:k=>store[k]??null,setItem:(k,v)=>store[k]=v},Date,Set,Blob,URL,setTimeout,alert:()=>{},confirm:()=>true,prompt:()=>null,window:{scrollTo(){}}});vm.runInContext(source,ctx);return {run:x=>vm.runInContext(x,ctx),store,el}}
+function boot(seed,seedLeague){let els={},store={'bowling-tracker-v2':JSON.stringify(seed||{date:'2026-10-28',startLane:5,shots:[]})};if(seedLeague)store['bowling-tracker-league-v1']=JSON.stringify(seedLeague);let el=id=>els[id]??=( {value:'',showModal(){this.open=true},close(){this.open=false},dataset:{},classList:{contains:()=>false,toggle(){},add(){},remove(){}},querySelector:()=>({getBoundingClientRect:()=>({left:0,width:360})}),querySelectorAll:()=>[],click(){this.onclick?.()}});let ctx=vm.createContext({BowlingCoach:require('../coach.js'),document:{getElementById:el,querySelectorAll:()=>[],createElement:()=>el('download')},localStorage:{getItem:k=>store[k]??null,setItem:(k,v)=>store[k]=v},Date,Set,Blob,URL,setTimeout,alert:()=>{},confirm:()=>true,prompt:()=>null,window:{scrollTo(){}}});vm.runInContext(source,ctx);return {run:x=>vm.runInContext(x,ctx),store,el}}
 let t=boot();const run=t.run;
 run("$('lane').value='5';save('clear')");assert.equal(run('next(1).f'),2);assert.equal(run('next(1).lane'),6);
 run("left=new Set([7,10]);save()");assert.equal(run('next(1).ball'),2);assert.deepEqual([...run('left')],[7,10]);run("save('missed')");assert.equal(run('state.shots.at(-1).knocked'),0);
@@ -57,3 +57,59 @@ assert.match(stripCheck.el('seriesStrip').innerHTML,/Series<\/span><strong>290/)
 stripCheck.run("state.shots=[];state.official={};activeGame=1;render()");
 assert.match(stripCheck.el('seriesStrip').innerHTML,/Series<\/span><strong>0/);
 console.log('PASS: current-set score strip, automatic next game, partial stripCheck, undo, official scores including zero, and reset');
+
+let av=boot();
+assert.equal(av.run('leagueStats().total.pins'),5414);
+assert.equal(av.run('leagueStats().total.games'),30);
+assert.equal(av.run('Math.floor(leagueStats().average)'),180);
+av.run("state.official={1:164};render()");
+assert.equal(av.run('leagueStats().night'),164);
+assert.equal(av.run('leagueStats().total.games'),31);
+av.run("state.official={1:164,2:223,3:159};render()");
+assert.equal(av.run('leagueStats().night'),182);
+assert.equal(av.run('leagueStats().total.pins'),5960);
+assert.equal(av.run('leagueStats().total.games'),33);
+av.run('render();render();persist()');
+let savedState=JSON.parse(av.store['bowling-tracker-v2']),savedLeague=JSON.parse(av.store['bowling-tracker-league-v1']);
+let reloadAvg=boot(savedState,savedLeague);
+assert.equal(reloadAvg.run('leagueStats().total.games'),33);
+assert.equal(reloadAvg.run('leagueStats().total.pins'),5960);
+av.run("state.official[3]=160;render()");
+assert.equal(av.run('leagueStats().total.pins'),5961);
+av.run("delete state.official[3];render()");
+assert.equal(av.run('leagueStats().total.games'),32);
+av.run("state.leagueEligible=false;render()");
+assert.equal(av.run('leagueStats().total.games'),30);
+av.run("state.leagueEligible=true;state.official[3]=159;render();startNewSet(false)");
+assert.equal(av.run('leagueStats().total.games'),33);
+assert.equal(av.run('leagueStats().night'),null);
+av.run("state.official={1:200,2:200,3:200};render()");
+assert.equal(av.run('leagueStats().total.games'),36);
+assert.equal(av.run('leagueStats().total.pins'),6560);
+let avZero=boot();avZero.run("state.official={1:0};render()");
+assert.equal(avZero.run('leagueStats().night'),0);
+assert.equal(avZero.run('leagueStats().total.games'),31);
+let avUndo=boot();for(let i=0;i<12;i++)avUndo.run("save('clear')");
+assert.equal(avUndo.run('leagueStats().total.games'),31);
+avUndo.run("$('undo').click()");
+assert.equal(avUndo.run('leagueStats().total.games'),30);
+avUndo.run("$('redo').click()");
+assert.equal(avUndo.run('leagueStats().total.games'),31);
+assert.match(avUndo.el('seriesStrip').innerHTML,/Tonight/);
+console.log('PASS: league baseline, completed-game averages, reload deduplication, corrections, exclusion, next set and undo/redo');
+
+(async()=>{let ai=boot();ai.run("state.official={1:180,2:180,3:180};state.shots=[{game:1,frame:1,ball:1,lane:5,ballName:'Crux Prime',feet:20,target:10,actual:10,knocked:10,left:[],reaction:'Flush',execution:'On target',speedTag:'Normal',speed:null}];coachEndpoint='https://example.com/coach';coachToken='test';globalThis.AbortSignal={timeout:()=>null};globalThis.fetch=async(url,options)=>{globalThis.sent=JSON.parse(options.body);return {ok:true,json:async()=>({report:{title:'Set recap',observation:'A small sample',action:'Keep logging',question:'',confidence:'Low'}})}}");
+await ai.run('requestSetRecap()');
+assert.equal(ai.run('state.setRecap.report.title'),'Set recap');
+assert.ok(ai.run('sent.question.length<=500'));
+assert.match(ai.run('sent.question'),/180/);
+assert.equal(ai.run('sent.context.recentLaneShots.length'),1);
+let oldStamp=ai.run('state.setRecap.stamp');ai.run('state.official[1]=190;render()');
+assert.notEqual(ai.run('recapStamp()'),oldStamp);
+assert.match(ai.el('setRecapResult').textContent,/series and averages are ready/);
+ai.run("globalThis.fetch=async()=>({ok:false,status:429})");
+await ai.run('requestSetRecap()');
+assert.match(ai.el('setRecapStatus').textContent,/minute/);
+assert.equal(ai.run('leagueStats().total.games'),33);
+console.log('PASS: AI recap payload, persistence, score-change invalidation and provider failure');
+})().catch(e=>{console.error(e);process.exitCode=1});
