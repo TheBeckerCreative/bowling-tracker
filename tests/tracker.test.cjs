@@ -141,3 +141,25 @@ let brokenStorage=boot();brokenStorage.run("localStorage.setItem=()=>{throw Erro
 assert.equal(brokenStorage.run('coachRemembered'),false);
 assert.match(brokenStorage.el('coachConnectionStatus').textContent,/could not save/);
 console.log('PASS: remembered coach reload, opt-out, disconnect, endpoint isolation and storage failure');
+
+let targets=boot();
+assert.equal(targets.run('seriesThresholds().raise'),559);
+assert.equal(targets.run('seriesThresholds().drop'),525);
+targets.run('state.official={1:200,2:180};render()');
+assert.equal(targets.run('seriesThresholds().raise'),559);
+assert.equal(targets.run('seriesThresholds().drop'),525);
+for(const [total,expected] of [[525,179],[526,180],[558,180],[559,181]])assert.equal(Math.floor((5414+total)/33),expected);
+targets.run('state.official[3]=166;render();startNewSet(true)');
+assert.equal(targets.run('seriesThresholds().raise'),556);
+assert.equal(targets.run('seriesThresholds().drop'),519);
+targets.run('state.leagueEligible=false;render()');
+assert.match(targets.el('seriesStrip').innerHTML,/excluded/);
+let taps=boot();taps.run('save()');
+assert.equal(taps.run('state.shots.length'),0);
+assert.equal(taps.el('shotSavedToast').textContent,undefined);
+taps.run("save('clear')");
+assert.match(taps.el('shotSavedToast').textContent,/Strike saved · Game 1 · Frame 1 · Ball 1/);
+taps.run('left=new Set([7]);save()');
+assert.match(taps.el('shotSavedToast').textContent,/Shot saved · Game 1 · Frame 2 · Ball 1/);
+assert.equal(taps.run('state.shots.length'),2);
+console.log('PASS: raise/drop boundaries, stable current-set thresholds, next-set recalculation and successful-save feedback');
